@@ -11,7 +11,7 @@ export default function SiteFooter() {
         </div>
         <div>
           <p className="font-bold text-white">Shop</p>
-          <ul className="mt-3 space-y-2"><li><Link href="/products" className="hover:text-white">All products</Link></li><li><Link href="/cart" className="hover:text-white">Your cart</Link></li><li><Link href="/order" className="hover:text-white">Track an order</Link></li></ul>
+          <ul className="mt-3 space-y-2"><li><Link href="/products" className="hover:text-white">All products</Link></li><li><Link href="/cart" className="hover:text-white">Your cart</Link></li><li><Link href="/order" className="hover:text-white">Track an order</Link></li><li><Link href="/account" className="hover:text-white">Your account</Link></li></ul>
         </div>
         <div>
           <p className="font-bold text-white">Sell with us</p>

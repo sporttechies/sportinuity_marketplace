@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { checkout, shop, type ShopSettings } from "@/lib/api";
+import { account, checkout, shop, type Address, type ShopSettings } from "@/lib/api";
+import { countries } from "@/lib/countries";
+import { useAuth } from "./auth";
 import { usePricedCart } from "./use-priced-cart";
 import { formatMoney } from "@/lib/format";
 
@@ -15,11 +17,30 @@ export default function CheckoutForm() {
   const [settings, setSettings] = useState<ShopSettings | null>(null);
   const [method, setMethod] = useState<"delivery" | "pickup">("delivery");
   const { cart, priced, loading, error } = usePricedCart(method);
-  const [f, setF] = useState({ name: "", email: "", phone: "", address: "", city: "", country: "", shipNotes: "", notes: "" });
+  const { user } = useAuth();
+  const cs = useMemo(countries, []);
+  const [addresses, setAddresses] = useState<Address[]>([]);
+  const [saveAddr, setSaveAddr] = useState(false);
+  const [f, setF] = useState({ name: "", email: "", phone: "", address: "", city: "", country: "KE", shipNotes: "", notes: "" });
   const [agree, setAgree] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setF((p) => ({ ...p, [k]: e.target.value }));
+
+  // Signed in: fill in details and offer saved addresses (only into fields the buyer hasn't typed in yet).
+  useEffect(() => {
+    if (!user) return;
+    setF((p) => ({ ...p, name: p.name || user.name, email: p.email || user.email, phone: p.phone || user.phone || "" }));
+    account.addresses().then((list) => {
+      setAddresses(list);
+      const d = list.find((a) => a.isDefault);
+      if (d) setF((p) => (p.address ? p : { ...p, address: d.address, city: d.city, country: d.country, shipNotes: d.notes ?? "" }));
+    }).catch(() => {});
+  }, [user]);
+  function pickAddress(id: string) {
+    const a = addresses.find((x) => x.id === id);
+    if (a) setF((p) => ({ ...p, address: a.address, city: a.city, country: a.country, shipNotes: a.notes ?? "" }));
+  }
 
   useEffect(() => { shop.settings().then(setSettings).catch(() => setProblem("Couldn't load shop settings. Please refresh.")); }, []);
 
@@ -37,7 +58,7 @@ export default function CheckoutForm() {
   if (!priced || !settings) return <p className="p-10 text-center text-slate-500" role="status">Loading…</p>;
 
   const needsAddress = method === "delivery";
-  const canSubmit = priced.ok && !loading && !busy && agree && f.name.trim() && (f.email.trim() || f.phone.trim()) && (!needsAddress || (f.address.trim() && f.city.trim() && f.country.trim()));
+  const canSubmit = priced.ok && !loading && !busy && agree && f.name.trim() && (f.email.trim() || f.phone.trim()) && (!needsAddress || (f.address.trim() && f.city.trim() && f.country));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,6 +70,9 @@ export default function CheckoutForm() {
         shipAddress: needsAddress ? f.address.trim() : null, shipCity: needsAddress ? f.city.trim() : null, shipCountry: needsAddress ? f.country.trim() : null,
         shipNotes: needsAddress ? f.shipNotes.trim() || null : null, notes: f.notes.trim() || null, items: cart.items,
       });
+      if (user && saveAddr && needsAddress && addresses.length < 10) {
+        try { await account.addAddress({ label: f.city.trim().slice(0, 40) || "Address", recipient: f.name.trim(), phone: f.phone.trim() || null, address: f.address.trim(), city: f.city.trim(), country: f.country, notes: f.shipNotes.trim() || null, isDefault: addresses.length === 0 }); } catch { /* the order matters more than the saved address */ }
+      }
       const contact = f.email.trim() || f.phone.trim();
       try { sessionStorage.setItem(`sportinuity_order_${o.reference}`, contact); } catch { /* the buyer can still look the order up */ }
       cart.clear();
@@ -70,6 +94,7 @@ export default function CheckoutForm() {
             <div><label className={label} htmlFor="email">Email</label><input id="email" type="email" className={input} value={f.email} onChange={set("email")} autoComplete="email" /></div>
             <div><label className={label} htmlFor="phone">Phone</label><input id="phone" type="tel" className={input} value={f.phone} onChange={set("phone")} autoComplete="tel" /></div>
           </div>
+          {!user && <p className="mt-3 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">Ordering often? <Link href="/account/login?next=/checkout" className="font-bold text-[#007cc2] underline">Sign in or create an account</Link> to save your details and see your order history. Or just continue as a guest.</p>}
           <p className="mt-2 text-xs text-slate-500">Give an email or a phone number. You&apos;ll use it with your order number to track the order, and we send the invoice to your email.</p>
         </section>
 
@@ -85,10 +110,15 @@ export default function CheckoutForm() {
           </div>
           {needsAddress && (
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              {addresses.length > 0 && (
+                <div className="sm:col-span-2"><label className={label} htmlFor="saved">Use a saved address</label>
+                  <select id="saved" className={input} defaultValue="" onChange={(e) => pickAddress(e.target.value)}><option value="">Choose…</option>{addresses.map((a) => <option key={a.id} value={a.id}>{a.label} — {a.address}, {a.city}</option>)}</select></div>
+              )}
               <div className="sm:col-span-2"><label className={label} htmlFor="addr">Address</label><input id="addr" className={input} value={f.address} onChange={set("address")} autoComplete="street-address" required /></div>
               <div><label className={label} htmlFor="city">City</label><input id="city" className={input} value={f.city} onChange={set("city")} autoComplete="address-level2" required /></div>
-              <div><label className={label} htmlFor="country">Country</label><input id="country" className={input} value={f.country} onChange={set("country")} autoComplete="country-name" required /></div>
+              <div><label className={label} htmlFor="country">Country</label><select id="country" className={input} value={f.country} onChange={(e) => setF((p) => ({ ...p, country: e.target.value }))} autoComplete="country">{cs.map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}</select></div>
               <div className="sm:col-span-2"><label className={label} htmlFor="sn">Delivery notes (optional)</label><input id="sn" className={input} value={f.shipNotes} onChange={set("shipNotes")} /></div>
+              {user && <label className="flex items-center gap-2 text-sm font-semibold sm:col-span-2"><input type="checkbox" className="size-4" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} />Save this address to my account</label>}
             </div>
           )}
           {method === "pickup" && settings.pickupInstructions && <p className="mt-4 rounded-xl bg-slate-50 p-3 text-sm text-slate-600">{settings.pickupInstructions}</p>}

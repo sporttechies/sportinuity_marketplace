@@ -45,6 +45,10 @@ export type PublicOrder = {
   invoice: { number: string; status: "issued" | "paid" | "void"; issuedAt: string; dueDate: string | null; paidAt: string | null } | null;
   pickup: { address: string | null; instructions: string | null } | null;
 };
+export type Customer = { id: string; email: string; name: string; phone: string | null };
+export type Address = { id: string; label: string; recipient: string; phone: string | null; address: string; city: string; country: string; notes: string | null; isDefault: boolean };
+export type AddressInput = Omit<Address, "id" | "isDefault"> & { isDefault?: boolean };
+export type OrderSummary = { reference: string; status: PublicOrder["status"]; totalCents: number; currency: string; itemCount: number; createdAt: string };
 export type CheckoutInput = {
   contactName: string; contactEmail: string | null; contactPhone: string | null; deliveryMethod: "delivery" | "pickup";
   shipAddress: string | null; shipCity: string | null; shipCountry: string | null; shipNotes: string | null; notes: string | null;
@@ -77,6 +81,10 @@ const qs = (params: Record<string, unknown>) => {
 };
 const post = (body: unknown): RequestInit => ({ method: "POST", body: JSON.stringify(body) });
 
+export const TOKEN_KEY = "sportinuity_shop_token";
+export const getToken = () => { try { return localStorage.getItem(TOKEN_KEY); } catch { return null; } };
+const authed = (init: RequestInit = {}): RequestInit => { const t = getToken(); return t ? { ...init, headers: { ...(init.headers ?? {}), Authorization: `Bearer ${t}` } } : init; };
+
 /** Catalogue reads (used by server components). Short caching keeps the shop fast while stock stays fresh. */
 export const shop = {
   categories: async () => (await request<{ data: Category[] }>("/categories", { next: { revalidate: 60 } })).data,
@@ -92,10 +100,31 @@ export const checkout = {
   price: async (items: { variantId: string; quantity: number }[], deliveryMethod: "delivery" | "pickup" | null) =>
     (await request<{ data: PricedCart }>("/cart/price", post({ items, deliveryMethod }))).data,
   placeOrder: async (b: CheckoutInput) =>
-    (await request<{ data: { reference: string; status: string; totalCents: number; currency: string; itemCount: number } }>("/orders", post(b))).data,
+    (await request<{ data: { reference: string; status: string; totalCents: number; currency: string; itemCount: number } }>("/orders", authed(post(b)))).data,
   lookup: async (reference: string, contact: string) => (await request<{ data: PublicOrder }>("/orders/lookup", post({ reference, contact }))).data,
   invoicePdf: async (reference: string, contact: string) => {
     const r = await fetch(`${API_URL}/api/shop/orders/lookup/invoice.pdf`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reference, contact }) });
+    if (!r.ok) throw new ApiError((await r.json().catch(() => ({}))).message || "Couldn't open the invoice", r.status);
+    return r.blob();
+  },
+};
+
+/** Customer account calls (browser only). The token is sent automatically. */
+export const account = {
+  register: (b: { name: string; email: string; phone: string | null; password: string }) => request<{ user: Customer; token: string }>("/account/register", post(b)),
+  login: (b: { email: string; password: string }) => request<{ user: Customer; token: string }>("/account/login", post(b)),
+  me: async () => (await request<{ user: Customer }>("/account/me", authed())).user,
+  updateProfile: async (b: { name: string; phone: string | null }) => (await request<{ user: Customer }>("/account/profile", authed({ method: "PATCH", body: JSON.stringify(b) }))).user,
+  changePassword: (b: { currentPassword: string; newPassword: string }) => request("/account/password", authed(post(b))),
+  addresses: async () => (await request<{ data: Address[] }>("/account/addresses", authed())).data,
+  addAddress: async (b: AddressInput) => (await request<{ data: Address }>("/account/addresses", authed(post(b)))).data,
+  updateAddress: async (id: string, b: AddressInput) => (await request<{ data: Address }>(`/account/addresses/${id}`, authed({ method: "PUT", body: JSON.stringify(b) }))).data,
+  removeAddress: (id: string) => request(`/account/addresses/${id}`, authed({ method: "DELETE" })),
+  orders: async () => (await request<{ data: OrderSummary[] }>("/account/orders", authed())).data,
+  order: async (reference: string) => (await request<{ data: PublicOrder }>(`/account/orders/${encodeURIComponent(reference)}`, authed())).data,
+  claim: (reference: string, contact: string) => request("/account/orders/claim", authed(post({ reference, contact }))),
+  invoicePdf: async (reference: string) => {
+    const r = await fetch(`${API_URL}/api/shop/account/orders/${encodeURIComponent(reference)}/invoice.pdf`, authed());
     if (!r.ok) throw new ApiError((await r.json().catch(() => ({}))).message || "Couldn't open the invoice", r.status);
     return r.blob();
   },

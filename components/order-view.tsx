@@ -2,17 +2,19 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Download, Package } from "lucide-react";
-import { checkout, type PublicOrder } from "@/lib/api";
+import { account, checkout, getToken, type PublicOrder } from "@/lib/api";
+import { countryName } from "@/lib/countries";
 import { formatDateTime, formatMoney } from "@/lib/format";
 
 const TONE: Record<string, string> = {
   pending: "bg-amber-100 text-amber-900", paid: "bg-sky-100 text-sky-900", shipped: "bg-indigo-100 text-indigo-900", completed: "bg-green-100 text-green-900", cancelled: "bg-slate-200 text-slate-700",
 };
 const LABEL: Record<string, string> = { pending: "Waiting for payment", paid: "Paid", shipped: "Sent", completed: "Completed", cancelled: "Cancelled" };
-const Pill = ({ s }: { s: string }) => <span className={`rounded-full px-3 py-1 text-xs font-bold ${TONE[s] ?? ""}`}>{LABEL[s] ?? s}</span>;
+export const StatusPill = ({ s }: { s: string }) => <span className={`rounded-full px-3 py-1 text-xs font-bold ${TONE[s] ?? ""}`}>{LABEL[s] ?? s}</span>;
 
 export default function OrderView({ reference }: { reference: string }) {
   const [contact, setContact] = useState<string | null>(null);
+  const [viaAccount, setViaAccount] = useState(false);
   const [order, setOrder] = useState<PublicOrder | null>(null);
   const [error, setError] = useState("");
   const [asking, setAsking] = useState("");
@@ -26,15 +28,22 @@ export default function OrderView({ reference }: { reference: string }) {
   }, [reference]);
 
   useEffect(() => {
-    let saved = "";
-    try { saved = sessionStorage.getItem(`sportinuity_order_${reference}`) ?? ""; } catch { /* ignore */ }
-    if (saved) void fetchOrder(saved); else setContact("");
+    let live = true;
+    const guest = () => {
+      let saved = "";
+      try { saved = sessionStorage.getItem(`sportinuity_order_${reference}`) ?? ""; } catch { /* ignore */ }
+      if (saved) void fetchOrder(saved); else setContact("");
+    };
+    if (getToken()) {
+      account.order(reference).then((o) => { if (live) { setOrder(o); setViaAccount(true); } }).catch(() => live && guest());
+    } else guest();
+    return () => { live = false; };
   }, [reference, fetchOrder]);
 
   async function pdf() {
-    if (!order || !contact) return;
+    if (!order || (!contact && !viaAccount)) return;
     try {
-      const blob = await checkout.invoicePdf(order.reference, contact);
+      const blob = viaAccount ? await account.invoicePdf(order.reference) : await checkout.invoicePdf(order.reference, contact!);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a"); a.href = url; a.download = `${order.invoice?.number ?? order.reference}.pdf`; a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -63,7 +72,7 @@ export default function OrderView({ reference }: { reference: string }) {
           <h1 className="text-3xl font-black tracking-tight">Order {order.reference}</h1>
           <p className="mt-1 text-sm text-slate-500">Placed {formatDateTime(order.createdAt)}</p>
         </div>
-        <div className="flex flex-col items-end gap-3"><Pill s={order.status} />{order.invoice && <button onClick={pdf} className="inline-flex items-center gap-2 rounded-xl bg-[#102331] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#17394f]"><Download className="size-4" />Invoice {order.invoice.number}</button>}</div>
+        <div className="flex flex-col items-end gap-3"><StatusPill s={order.status} />{order.invoice && <button onClick={pdf} className="inline-flex items-center gap-2 rounded-xl bg-[#102331] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#17394f]"><Download className="size-4" />Invoice {order.invoice.number}</button>}</div>
       </header>
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>}
 
@@ -90,7 +99,7 @@ export default function OrderView({ reference }: { reference: string }) {
                 {s && (
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <p className="inline-flex items-center gap-2 font-black"><Package className="size-4 text-[#007cc2]" />{s.sellerName} <span className="text-xs font-semibold text-slate-400">{s.reference}</span></p>
-                    <Pill s={s.status} />
+                    <StatusPill s={s.status} />
                   </div>
                 )}
                 <ul className="divide-y divide-slate-100 text-sm">
@@ -116,7 +125,7 @@ export default function OrderView({ reference }: { reference: string }) {
           <h2 className="text-lg font-black">{order.deliveryMethod === "pickup" ? "Pickup" : "Delivery address"}</h2>
           {order.deliveryMethod === "pickup" ? (
             <p className="mt-2 leading-6 text-slate-600">{order.pickup?.address}{order.pickup?.instructions ? ` — ${order.pickup.instructions}` : ""}</p>
-          ) : <p className="mt-2 leading-6 text-slate-600">{[order.shipping?.address, order.shipping?.city, order.shipping?.country].filter(Boolean).join(", ")}{order.shipping?.notes ? ` (${order.shipping.notes})` : ""}</p>}
+          ) : <p className="mt-2 leading-6 text-slate-600">{[order.shipping?.address, order.shipping?.city, countryName(order.shipping?.country)].filter(Boolean).join(", ")}{order.shipping?.notes ? ` (${order.shipping.notes})` : ""}</p>}
         </div>
         <div className="rounded-3xl bg-white p-6 text-sm ring-1 ring-slate-200">
           <h2 className="text-lg font-black">Contact</h2>
