@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import SiteHeader from "@/components/site-header";
+import VerifyBanner from "@/components/verify-banner";
 import SiteFooter from "@/components/site-footer";
 import { AuthProvider } from "@/components/auth";
 import { SITE_URL } from "@/lib/format";
@@ -17,6 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body className="flex min-h-dvh flex-col font-sans antialiased">
         <AuthProvider>
           <SiteHeader />
+          <VerifyBanner />
           <div className="flex-1">{children}</div>
           <SiteFooter />
         </AuthProvider>

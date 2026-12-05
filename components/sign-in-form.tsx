@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { account } from "@/lib/api";
+import Link from "next/link";
 import { useAuth } from "./auth";
+import GoogleButton from "./google-button";
 import { btnPrimary, inputCls, labelCls } from "./ui";
 
 export default function SignInForm() {
@@ -41,9 +43,10 @@ export default function SignInForm() {
         {mode === "up" && <div><label className={labelCls} htmlFor="n">Full name</label><input id="n" className={inputCls} value={f.name} onChange={set("name")} autoComplete="name" required minLength={2} /></div>}
         <div><label className={labelCls} htmlFor="e">Email</label><input id="e" type="email" className={inputCls} value={f.email} onChange={set("email")} autoComplete="email" required /></div>
         {mode === "up" && <div><label className={labelCls} htmlFor="p">Phone (optional)</label><input id="p" type="tel" className={inputCls} value={f.phone} onChange={set("phone")} autoComplete="tel" /></div>}
-        <div><label className={labelCls} htmlFor="pw">Password</label><input id="pw" type="password" className={inputCls} value={f.password} onChange={set("password")} autoComplete={mode === "in" ? "current-password" : "new-password"} required minLength={8} />{mode === "up" && <p className="mt-1 text-xs text-slate-500">At least 8 characters.</p>}</div>
+        <div><label className={labelCls} htmlFor="pw">Password</label><input id="pw" type="password" className={inputCls} value={f.password} onChange={set("password")} autoComplete={mode === "in" ? "current-password" : "new-password"} required minLength={8} />{mode === "up" ? <p className="mt-1 text-xs text-slate-500">At least 8 characters.</p> : <p className="mt-1 text-right text-xs"><Link href="/account/forgot-password" className="font-bold text-[#007cc2] hover:underline">Forgot your password?</Link></p>}</div>
         {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-800">{error}</p>}
         <button disabled={busy} className={`${btnPrimary} w-full`}>{busy ? "Please wait…" : mode === "in" ? "Sign in" : "Create account"}</button>
+        <GoogleButton next={dest} />
       </form>
       <p className="mt-4 text-center text-sm text-slate-600">An account is optional. You can always <a href="/checkout" className="font-bold text-[#007cc2] underline">check out as a guest</a>.</p>
     </div>

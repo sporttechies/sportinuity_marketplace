@@ -20,7 +20,7 @@ export default function ProfileForm() {
   }
   async function savePw(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setMsg(null);
-    try { await account.changePassword(pw); setPw({ currentPassword: "", newPassword: "" }); setMsg({ k: "w", ok: true, t: "Password changed." }); }
+    try { await account.changePassword({ currentPassword: pw.currentPassword || undefined, newPassword: pw.newPassword }); if (user) setUser({ ...user, hasPassword: true }); setPw({ currentPassword: "", newPassword: "" }); setMsg({ k: "w", ok: true, t: "Password changed." }); }
     catch (err) { setMsg({ k: "w", ok: false, t: err instanceof Error ? err.message : "Couldn't change password" }); }
     finally { setBusy(false); }
   }
@@ -36,10 +36,11 @@ export default function ProfileForm() {
         <Note k="p" /><button disabled={busy} className={btnDark}>Save</button>
       </form>
       <form onSubmit={savePw} className="space-y-4 rounded-3xl bg-white p-6 ring-1 ring-slate-200">
-        <h2 className="text-lg font-black">Change password</h2>
-        <div><label className={labelCls} htmlFor="cp">Current password</label><input id="cp" type="password" autoComplete="current-password" className={inputCls} value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} required /></div>
+        <h2 className="text-lg font-black">{user?.hasPassword === false ? "Set a password" : "Change password"}</h2>
+        {user?.hasPassword === false ? <p className="text-sm text-slate-600">You signed in with Google. Add a password if you&apos;d also like to sign in with your email.</p>
+          : <div><label className={labelCls} htmlFor="cp">Current password</label><input id="cp" type="password" autoComplete="current-password" className={inputCls} value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} required /></div>}
         <div><label className={labelCls} htmlFor="np">New password</label><input id="np" type="password" autoComplete="new-password" className={inputCls} value={pw.newPassword} onChange={(e) => setPw({ ...pw, newPassword: e.target.value })} required minLength={8} /></div>
-        <Note k="w" /><button disabled={busy} className={btnDark}>Change password</button>
+        <Note k="w" /><button disabled={busy} className={btnDark}>{user?.hasPassword === false ? "Set password" : "Change password"}</button>
       </form>
     </div>
   );

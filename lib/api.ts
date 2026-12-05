@@ -2,9 +2,11 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000").rep
 
 export class ApiError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -45,7 +47,7 @@ export type PublicOrder = {
   invoice: { number: string; status: "issued" | "paid" | "void"; issuedAt: string; dueDate: string | null; paidAt: string | null } | null;
   pickup: { address: string | null; instructions: string | null } | null;
 };
-export type Customer = { id: string; email: string; name: string; phone: string | null };
+export type Customer = { id: string; email: string; name: string; phone: string | null; emailVerified: boolean; hasPassword: boolean };
 export type Address = { id: string; label: string; recipient: string; phone: string | null; address: string; city: string; country: string; notes: string | null; isDefault: boolean };
 export type AddressInput = Omit<Address, "id" | "isDefault"> & { isDefault?: boolean };
 export type OrderSummary = { reference: string; status: PublicOrder["status"]; totalCents: number; currency: string; itemCount: number; createdAt: string };
@@ -56,10 +58,10 @@ export type CheckoutInput = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T = any>(path: string, options: RequestInit = {}, base = "/api/shop"): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}/api/shop${path}`, {
+    response = await fetch(`${API_URL}${base}${path}`, {
       ...options,
       headers: { ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers ?? {}) },
     });
@@ -68,7 +70,7 @@ async function request<T = any>(path: string, options: RequestInit = {}): Promis
   }
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
-    throw new ApiError(body.message || "Something went wrong", response.status);
+    throw new ApiError(body.message || "Something went wrong", response.status, body.code);
   }
   return response.json() as Promise<T>;
 }
@@ -111,11 +113,17 @@ export const checkout = {
 
 /** Customer account calls (browser only). The token is sent automatically. */
 export const account = {
+  googleConfig: async () => (await request<{ clientId: string | null }>("/account/google/config")).clientId,
+  google: (credential: string) => request<{ user: Customer; token: string; isNew: boolean }>("/account/google", post({ credential })),
+  forgotPassword: (email: string) => request<{ message: string }>("/password/forgot", post({ email, audience: "customer" }), "/api/auth"),
+  resetPassword: (token: string, newPassword: string) => request("/password/reset", post({ token, newPassword }), "/api/auth"),
+  verifyEmail: (token: string) => request<{ verified: boolean }>("/verify-email", post({ token }), "/api/auth"),
+  resendVerification: () => request<{ sent?: boolean; alreadyVerified?: boolean }>("/verify-email/resend", authed({ method: "POST" }), "/api/auth"),
   register: (b: { name: string; email: string; phone: string | null; password: string }) => request<{ user: Customer; token: string }>("/account/register", post(b)),
   login: (b: { email: string; password: string }) => request<{ user: Customer; token: string }>("/account/login", post(b)),
   me: async () => (await request<{ user: Customer }>("/account/me", authed())).user,
   updateProfile: async (b: { name: string; phone: string | null }) => (await request<{ user: Customer }>("/account/profile", authed({ method: "PATCH", body: JSON.stringify(b) }))).user,
-  changePassword: (b: { currentPassword: string; newPassword: string }) => request("/account/password", authed(post(b))),
+  changePassword: (b: { currentPassword?: string; newPassword: string }) => request("/account/password", authed(post(b))),
   addresses: async () => (await request<{ data: Address[] }>("/account/addresses", authed())).data,
   addAddress: async (b: AddressInput) => (await request<{ data: Address }>("/account/addresses", authed(post(b)))).data,
   updateAddress: async (id: string, b: AddressInput) => (await request<{ data: Address }>(`/account/addresses/${id}`, authed({ method: "PUT", body: JSON.stringify(b) }))).data,
